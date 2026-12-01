@@ -251,6 +251,9 @@ export async function fetchAllPagesResult<T>(
 ): Promise<FetchAllPagesResult<T>> {
   const items: T[] = [];
   let page = 1;
+  // `Omit` over an indexed interface collapses named props to the index type,
+  // so restate the declared signal contract (FetchAPIParams.signal) here.
+  const callerSignal = params.signal as AbortSignal | undefined;
 
   while (true) {
     if (options.deadlineMs != null && Date.now() >= options.deadlineMs) {
@@ -263,13 +266,17 @@ export async function fetchAllPagesResult<T>(
     const remainingMs =
       options.deadlineMs != null ? Math.max(0, options.deadlineMs - Date.now()) : null;
     // A deadline that expires mid-page aborts this request; the catch below
-    // turns it into a partial walk instead of a silent truncation.
+    // turns it into a partial walk instead of a silent truncation. A caller
+    // signal keeps working too: compose rather than overwrite it.
     const pageFetchParams: FetchAPIParams = {
       ...params,
       pagination: { page, pageSize: PAGE_SIZE, withCount: true },
     };
     if (remainingMs != null) {
-      pageFetchParams.signal = AbortSignal.timeout(remainingMs);
+      const deadlineSignal = AbortSignal.timeout(remainingMs);
+      pageFetchParams.signal = callerSignal
+        ? AbortSignal.any([callerSignal, deadlineSignal])
+        : deadlineSignal;
     }
 
     let response: StrapiCollectionResponse<T>;
