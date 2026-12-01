@@ -119,7 +119,33 @@ test("fetchAllPages walks on while time remains instead of reserving a full time
   assert.deepEqual(items, [{ id: 1 }, { id: 2 }, { id: 3 }]);
 });
 
-test("fetchAllPages stops at the deadline and bounds each page request to the time left", async (t) => {
+/**
+ * Mirrors fetch's abort contract: rejects with the signal's reason the moment
+ * the signal aborts. Falls back with a plain Error if cancellation never
+ * arrives, so a regression fails loudly instead of hanging the test.
+ */
+function delayUntilAborted(signal: AbortSignal | undefined, delayMs: number): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = setTimeout(
+      () => reject(new Error(`mock fetch neither resolved nor aborted within ${delayMs}ms`)),
+      delayMs
+    );
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      },
+      { once: true }
+    );
+  });
+}
+
+test("a page-1 request cancelled by its remaining budget rejects instead of resolving", async (t) => {
   const pages: number[] = [];
   const signals: AbortSignal[] = [];
   const warnings: string[] = [];
@@ -127,12 +153,55 @@ test("fetchAllPages stops at the deadline and bounds each page request to the ti
     warnings.push(String(args[0] ?? ""));
   });
 
-  const items = await fetchAllPages(
+  await assert.rejects(
+    () =>
+      fetchAllPages(
+        async (params) => {
+          const page = params.pagination?.page ?? 0;
+          pages.push(page);
+          signals.push(params.signal as AbortSignal);
+          await delayUntilAborted(params.signal, 150);
+          return {
+            data: [{ id: page }],
+            meta: { pagination: { page, pageSize: 100, pageCount: 5, total: 5 } },
+          };
+        },
+        "articles",
+        {},
+        { deadlineMs: Date.now() + 50 }
+      ),
+    (error: unknown) => (error as { name?: string })?.name === "TimeoutError",
+    "the page-1 request must be cancelled by its remaining budget, not left to run"
+  );
+
+  assert.deepEqual(pages, [1], "page 2 must not start once the deadline has passed");
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, true);
+  assert.doesNotMatch(
+    warnings.join("\n"),
+    /stopping pagination to honor caller deadline/,
+    "a page-1 cancellation has no rows to keep, so the walk rejects instead of warning"
+  );
+});
+
+test("a deadline expiring mid-walk keeps collected rows and reports an incomplete walk", async (t) => {
+  const pages: number[] = [];
+  const warnings: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => {
+    warnings.push(String(args[0] ?? ""));
+  });
+
+  const result = await fetchAllPagesResult(
     async (params) => {
       const page = params.pagination?.page ?? 0;
       pages.push(page);
-      signals.push(params.signal as AbortSignal);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      if (page === 1) {
+        return {
+          data: [{ id: page }],
+          meta: { pagination: { page, pageSize: 100, pageCount: 5, total: 5 } },
+        };
+      }
+      await delayUntilAborted(params.signal, 150);
       return {
         data: [{ id: page }],
         meta: { pagination: { page, pageSize: 100, pageCount: 5, total: 5 } },
@@ -143,15 +212,54 @@ test("fetchAllPages stops at the deadline and bounds each page request to the ti
     { deadlineMs: Date.now() + 50 }
   );
 
-  assert.deepEqual(pages, [1], "page 2 must not start once the deadline has passed");
-  assert.deepEqual(items, [{ id: 1 }]);
-  assert.equal(signals.length, 1);
-  assert.equal(
-    signals[0].aborted,
-    true,
-    "the page-1 request is cancelled by its remaining budget, not left to the full timeout"
+  assert.deepEqual(pages, [1, 2], "page 2 starts while time remains, then is cancelled mid-flight");
+  assert.deepEqual(result.items, [{ id: 1 }], "rows from finished pages are kept");
+  assert.equal(result.complete, false);
+  assert.match(
+    warnings.join("\n"),
+    /page 2 failed after 1 row\(s\); returning partial results/
   );
-  assert.match(warnings.join("\n"), /stopping pagination to honor caller deadline/);
+});
+
+test("a caller-supplied signal still cancels the in-flight page despite the deadline signal", async (t) => {
+  const warnings: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => {
+    warnings.push(String(args[0] ?? ""));
+  });
+  const controller = new AbortController();
+  const pageSignals: AbortSignal[] = [];
+
+  const result = await fetchAllPagesResult(
+    async (params) => {
+      const page = params.pagination?.page ?? 0;
+      pageSignals.push(params.signal as AbortSignal);
+      if (page === 1) {
+        return {
+          data: [{ id: page }],
+          meta: { pagination: { page, pageSize: 100, pageCount: 3, total: 3 } },
+        };
+      }
+      controller.abort();
+      await delayUntilAborted(params.signal, 150);
+      return {
+        data: [{ id: page }],
+        meta: { pagination: { page, pageSize: 100, pageCount: 3, total: 3 } },
+      };
+    },
+    "articles",
+    { signal: controller.signal },
+    { deadlineMs: Date.now() + STRAPI_TIMEOUT_MS }
+  );
+
+  assert.equal(pageSignals.length, 2);
+  assert.equal(
+    pageSignals[1]?.aborted,
+    true,
+    "caller cancellation must reach the composed signal, not be overwritten by the deadline"
+  );
+  assert.deepEqual(result.items, [{ id: 1 }]);
+  assert.equal(result.complete, false);
+  assert.match(warnings.join("\n"), /page 2 failed after 1 row\(s\); returning partial results/);
 });
 
 test("fetchAllPagesResult marks a finished walk complete and a stopped walk incomplete", async () => {
