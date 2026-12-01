@@ -152,8 +152,9 @@ const nextConfig: NextConfig = {
         source: "/",
         headers: [
           { key: "Link", value: HOME_DISCOVERY_LINKS },
-          // Next.js assigns its own Vary on HTML App Router responses.
-          // Require revalidation in downstream caches. Vercel's CDN keys on Accept.
+          // "/" serves both HTML and /home.md by Accept, so the shared
+          // long-lived CDN entry must key the two representations separately.
+          { key: "Vary", value: "Accept" },
           { key: "Cache-Control", value: HOME_CACHE_CONTROL },
           { key: "Vercel-CDN-Cache-Control", value: HOME_VERCEL_CACHE_CONTROL },
         ],
