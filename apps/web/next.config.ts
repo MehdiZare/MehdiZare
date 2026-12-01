@@ -1,6 +1,11 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 import { buildCsp, buildReportingEndpoints } from "./src/lib/csp";
+import {
+  HOME_CACHE_CONTROL,
+  HOME_DISCOVERY_LINKS,
+  HOME_VERCEL_CACHE_CONTROL,
+} from "./src/lib/home-discovery";
 
 const DEFAULT_SITE_URL = "https://www.mehdi-zare.com";
 const DEFAULT_STRAPI_URL = "http://localhost:1337";
@@ -142,6 +147,16 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: securityHeaders,
+      },
+      {
+        source: "/",
+        headers: [
+          { key: "Link", value: HOME_DISCOVERY_LINKS },
+          // Next.js assigns its own Vary on HTML App Router responses.
+          // Require revalidation in downstream caches. Vercel's CDN keys on Accept.
+          { key: "Cache-Control", value: HOME_CACHE_CONTROL },
+          { key: "Vercel-CDN-Cache-Control", value: HOME_VERCEL_CACHE_CONTROL },
+        ],
       },
     ];
   },

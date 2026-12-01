@@ -1,6 +1,7 @@
 import { getSiteUrl } from "./seo";
 import { BLOG_PAGE_DESCRIPTION } from "./blog-listing";
 import { FEED_PATH } from "./feed";
+import { HOME_MARKDOWN_PATH } from "./home-discovery";
 import { resolveLlmsDescription } from "./article-content";
 import type { KeyTakeaway } from "../types/strapi";
 
@@ -78,9 +79,18 @@ export function buildLlmsTxtContent(articles: LlmsArticle[] = []): string {
     "## About",
     "",
     link("Home", siteUrl),
+    link("Home (Markdown)", buildAbsolutePath(HOME_MARKDOWN_PATH, siteUrl)),
     link("About", buildAbsolutePath("/about", siteUrl)),
     link("Author: Mehdi Zare", buildAbsolutePath("/author/mehdi-zare", siteUrl)),
     link("Contact", buildAbsolutePath("/contact", siteUrl)),
+    "",
+    "## Case study",
+    "",
+    link(
+      HOME_CASE_STUDY.title,
+      buildAbsolutePath(`/#${HOME_CASE_STUDY.id}`, siteUrl),
+      HOME_CASE_STUDY.result,
+    ),
     "",
     "## Writing",
     "",
@@ -95,3 +105,4 @@ export function buildLlmsTxtContent(articles: LlmsArticle[] = []): string {
 
   return `${lines.join("\n")}\n`;
 }
+import { HOME_CASE_STUDY } from "../content/home-case-study";
