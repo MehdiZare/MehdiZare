@@ -95,8 +95,33 @@ test("fetchAllPages returns earlier pages when a later page fails", async (t) =>
   assert.match(warnings.join("\n"), /page 2 failed after 1 row\(s\); returning partial results/);
 });
 
-test("fetchAllPages does not start another page that cannot finish before deadlineMs", async (t) => {
+test("fetchAllPages walks on while time remains instead of reserving a full timeout", async () => {
   const pages: number[] = [];
+  const items = await fetchAllPages(
+    async (params) => {
+      const page = params.pagination?.page ?? 0;
+      pages.push(page);
+      return {
+        data: [{ id: page }],
+        meta: { pagination: { page, pageSize: 100, pageCount: 3, total: 3 } },
+      };
+    },
+    "articles",
+    {},
+    { deadlineMs: Date.now() + STRAPI_TIMEOUT_MS - 1 }
+  );
+
+  assert.deepEqual(
+    pages,
+    [1, 2, 3],
+    "the old reservation stopped after page 1 even though ~15 s was left"
+  );
+  assert.deepEqual(items, [{ id: 1 }, { id: 2 }, { id: 3 }]);
+});
+
+test("fetchAllPages stops at the deadline and bounds each page request to the time left", async (t) => {
+  const pages: number[] = [];
+  const signals: AbortSignal[] = [];
   const warnings: string[] = [];
   t.mock.method(console, "warn", (...args: unknown[]) => {
     warnings.push(String(args[0] ?? ""));
@@ -106,6 +131,8 @@ test("fetchAllPages does not start another page that cannot finish before deadli
     async (params) => {
       const page = params.pagination?.page ?? 0;
       pages.push(page);
+      signals.push(params.signal as AbortSignal);
+      await new Promise((resolve) => setTimeout(resolve, 150));
       return {
         data: [{ id: page }],
         meta: { pagination: { page, pageSize: 100, pageCount: 5, total: 5 } },
@@ -113,11 +140,17 @@ test("fetchAllPages does not start another page that cannot finish before deadli
     },
     "articles",
     {},
-    { deadlineMs: Date.now() + STRAPI_TIMEOUT_MS - 1 }
+    { deadlineMs: Date.now() + 50 }
   );
 
-  assert.deepEqual(pages, [1], "page 2 would need a full STRAPI_TIMEOUT_MS and must not start");
+  assert.deepEqual(pages, [1], "page 2 must not start once the deadline has passed");
   assert.deepEqual(items, [{ id: 1 }]);
+  assert.equal(signals.length, 1);
+  assert.equal(
+    signals[0].aborted,
+    true,
+    "the page-1 request is cancelled by its remaining budget, not left to the full timeout"
+  );
   assert.match(warnings.join("\n"), /stopping pagination to honor caller deadline/);
 });
 
