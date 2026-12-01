@@ -1,8 +1,24 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { HOME_MARKDOWN_PATH } from "./lib/home-discovery";
+import { prefersMarkdown } from "./lib/markdown-negotiation";
 
 export function proxy(request: NextRequest) {
   const { pathname, search, searchParams } = request.nextUrl;
+
+  if (pathname === "/") {
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      !request.headers.has("rsc") &&
+      prefersMarkdown(request.headers.get("accept"))
+    ) {
+      const destination = request.nextUrl.clone();
+      destination.pathname = HOME_MARKDOWN_PATH;
+      return NextResponse.rewrite(destination);
+    }
+
+    return NextResponse.next();
+  }
 
   if (pathname === "/blog") {
     const rawPage = searchParams.get("page");
@@ -31,5 +47,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/blog", "/cms-uploads/:path*"],
+  matcher: ["/", "/blog", "/cms-uploads/:path*"],
 };

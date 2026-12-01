@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Hero } from "@/components/home/Hero";
 import { CredentialsStrip } from "@/components/home/CredentialsStrip";
+import { HomeCaseStudy } from "@/components/home/HomeCaseStudy";
 import { NarrativeSection } from "@/components/home/NarrativeSection";
 import { ServicesGrid } from "@/components/home/ServicesGrid";
 import { TrackRecord } from "@/components/home/TrackRecord";
@@ -9,9 +10,11 @@ import { WritingSection } from "@/components/home/WritingSection";
 import { AnimatedSection } from "@/components/shared/AnimatedSection";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { buildHomeFallback } from "@/content/fallbacks";
+import { HOME_CASE_STUDY } from "@/content/home-case-study";
 import { isBinaPrintEnabled } from "@/lib/feature-flags";
+import { HOME_MARKDOWN_PATH, MARKDOWN_MEDIA_TYPE } from "@/lib/home-discovery";
 import { getSiteProfile } from "@/lib/site-profile";
-import { buildPageMetadata, buildWebPageJsonLd } from "@/lib/seo";
+import { buildPageMetadata, buildWebPageJsonLd, getSiteUrl, toPersonId } from "@/lib/seo";
 
 export async function generateMetadata(): Promise<Metadata> {
   const siteProfile = await getSiteProfile();
@@ -20,28 +23,65 @@ export async function generateMetadata(): Promise<Metadata> {
   const homeMetadataTitle =
     `${siteProfile.siteName} | AI public equities and the AI value chain`;
 
-  return buildPageMetadata({
+  const metadata = buildPageMetadata({
     pathname: "/",
     title: homeMetadataTitle,
     description: siteProfile.siteDescription,
     type: "website",
   });
+
+  return {
+    ...metadata,
+    alternates: {
+      ...metadata.alternates,
+      types: {
+        ...metadata.alternates?.types,
+        [MARKDOWN_MEDIA_TYPE]: HOME_MARKDOWN_PATH,
+      },
+    },
+    other: { "is-agentic-site-type": "content" },
+  };
 }
 
 export default async function Home() {
   const showBinaPrint = isBinaPrintEnabled();
   const siteProfile = await getSiteProfile();
   const homeData = buildHomeFallback(siteProfile);
+  const study = HOME_CASE_STUDY;
+  const homeSchema = buildWebPageJsonLd({
+    pathname: "/",
+    title: homeData.heroHeadline,
+    description: homeData.heroSubheadline,
+  });
+  const studyUrl = new URL(`/#${study.id}`, getSiteUrl()).href;
 
   return (
     <>
       <JsonLd
         id="home-webpage-jsonld"
-        data={buildWebPageJsonLd({
-          pathname: "/",
-          title: homeData.heroHeadline,
-          description: homeData.heroSubheadline,
-        })}
+        data={{ ...homeSchema, hasPart: { "@id": studyUrl } }}
+      />
+      <JsonLd
+        id="home-case-study-jsonld"
+        data={{
+          "@context": "https://schema.org",
+          "@type": "CreativeWork",
+          "@id": studyUrl,
+          url: studyUrl,
+          name: study.title,
+          genre: "Case study",
+          description: study.summary,
+          text: [study.summary, study.decision, study.result].join("\n\n"),
+          inLanguage: "en-US",
+          author: { "@id": toPersonId() },
+          isPartOf: { "@id": homeSchema["@id"] },
+          about: { "@type": "WebPage", name: study.title, url: study.projectUrl },
+          citation: study.sources.map(({ name, url }) => ({
+            "@type": "CreativeWork",
+            name,
+            url,
+          })),
+        }}
       />
       <Hero
         credentialLine={siteProfile.credentialLine}
@@ -56,6 +96,8 @@ export default async function Home() {
       <AnimatedSection>
         <CredentialsStrip credentialLine={siteProfile.credentialLine} />
       </AnimatedSection>
+
+      <HomeCaseStudy />
 
       <AnimatedSection delay={0.1}>
         <NarrativeSection />

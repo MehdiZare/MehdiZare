@@ -1,6 +1,11 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 import { buildCsp, buildReportingEndpoints } from "./src/lib/csp";
+import {
+  HOME_CACHE_CONTROL,
+  HOME_DISCOVERY_LINKS,
+  HOME_VERCEL_CACHE_CONTROL,
+} from "./src/lib/home-discovery";
 
 const DEFAULT_SITE_URL = "https://www.mehdi-zare.com";
 const DEFAULT_STRAPI_URL = "http://localhost:1337";
@@ -142,6 +147,17 @@ const nextConfig: NextConfig = {
       {
         source: "/(.*)",
         headers: securityHeaders,
+      },
+      {
+        source: "/",
+        headers: [
+          { key: "Link", value: HOME_DISCOVERY_LINKS },
+          // "/" serves both HTML and /home.md by Accept, so the shared
+          // long-lived CDN entry must key the two representations separately.
+          { key: "Vary", value: "Accept" },
+          { key: "Cache-Control", value: HOME_CACHE_CONTROL },
+          { key: "Vercel-CDN-Cache-Control", value: HOME_VERCEL_CACHE_CONTROL },
+        ],
       },
     ];
   },
