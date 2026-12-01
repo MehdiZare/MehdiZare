@@ -186,6 +186,7 @@ overrides:
   '@uiw/react-codemirror>codemirror': ^6.0.2
   brace-expansion: 5.1.2
   browserslist: 4.29.6
+  cross-spawn: 7.1.2
   dompurify: 3.5.0
   esbuild: 0.28.2
   fast-uri: 3.1.9

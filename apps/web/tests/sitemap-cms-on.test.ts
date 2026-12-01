@@ -28,6 +28,10 @@ interface Scenario {
   articlePageCount: number;
   /** Article pagination[page] that should fail (504), to pin partial results. */
   failArticlePage?: number;
+  /** Per-page article rows when the walk must span more than one page. */
+  articlesByPage?: Row[][];
+  /** Delay applied to article page 1 (ms), to reproduce a slow CMS response. */
+  articlePageDelayMs?: number;
   /** Answer 400 Invalid key to any content-model v2 field, like a CMS not yet deployed with it. */
   rejectContentModelV2?: boolean;
 }
@@ -78,9 +82,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   requestedCaches.push(init?.cache);
 
   const page = Number(url.searchParams.get("pagination[page]") ?? "1");
-  const collection = (rows: Row[], pageCount: number) =>
+  const collection = (rows: Row[], pageCount: number, pageRows?: Row[]) =>
     jsonResponse({
-      data: page === 1 ? rows : [],
+      data: pageRows ?? (page === 1 ? rows : []),
       meta: { pagination: { page, pageSize: 100, pageCount } },
     });
 
@@ -98,7 +102,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
           );
         }
       }
-      return collection(scenario.articles, scenario.articlePageCount);
+      if (page === 1 && scenario.articlePageDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, scenario.articlePageDelayMs));
+      }
+      return collection(
+        scenario.articles,
+        scenario.articlePageCount,
+        scenario.articlesByPage?.[page - 1]
+      );
     case "/api/authors":
       return collection(scenario.authors, 1);
     case "/api/categories":
@@ -243,6 +254,30 @@ test("a later article page failure keeps page-1 URLs instead of dropping the cat
     articleUrls(urls),
     [`${SITE_URL}/blog/page-one`],
     "page 1 must survive a timeout on page 2 rather than serving a zero-article fallback"
+  );
+});
+
+test("a 1.1 s page-1 response still fetches and lists page 2 before the deadline", async () => {
+  const { urls } = await runSitemap({
+    articlesByPage: [
+      [{ slug: "page-one-post", publishedAt: "2026-08-02T00:00:00.000Z" }],
+      [{ slug: "page-two-post", publishedAt: "2026-08-01T00:00:00.000Z" }],
+    ],
+    articlePageCount: 2,
+    articlePageDelayMs: 1100,
+  });
+
+  assert.deepEqual(
+    requestedUrls
+      .filter((url) => url.pathname === "/api/articles")
+      .map((url) => url.searchParams.get("pagination[page]")),
+    ["1", "2"],
+    "a slow page 1 must not end the walk while the 16 s deadline is still ahead"
+  );
+  assert.ok(urls.includes(`${SITE_URL}/blog/page-one-post`));
+  assert.ok(
+    urls.includes(`${SITE_URL}/blog/page-two-post`),
+    "both pages' URLs must be present, not just the newest 100"
   );
 });
 

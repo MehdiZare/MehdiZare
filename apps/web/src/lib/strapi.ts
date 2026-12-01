@@ -29,6 +29,12 @@ export const STRAPI_FETCH_REVALIDATE_SECONDS = parseRevalidateSeconds(
 );
 
 export interface FetchAPIParams {
+  /**
+   * Transport-only cancellation signal. Never serialized into the Strapi
+   * query; `fetchAllPagesResult` uses it to bound a page to the time left in
+   * the caller's deadline.
+   */
+  signal?: AbortSignal;
   populate?: string | string[] | Record<string, unknown>;
   filters?: Record<string, unknown>;
   sort?: string | string[];
@@ -101,7 +107,7 @@ function buildApiUrl(path: string, params?: FetchAPIParams): URL {
   }
 
   Object.entries(params).forEach(([key, value]) => {
-    if (value === undefined || value === null) return;
+    if (key === "signal" || value === undefined || value === null) return;
 
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       url.searchParams.set(key, String(value));
@@ -144,12 +150,17 @@ async function fetchStrapi(input: URL, init: RequestInit & { path: string }): Pr
     });
   }
 
+  const timeoutSignal = AbortSignal.timeout(STRAPI_TIMEOUT_MS);
+  // A caller-supplied deadline signal can be shorter than the global timeout;
+  // keep both caps so neither a slow page nor a runaway request outlives them.
+  const signal = init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
+
   let response: Response;
 
   try {
     response = await fetch(input.toString(), {
       ...init,
-      signal: AbortSignal.timeout(STRAPI_TIMEOUT_MS),
+      signal,
     });
   } catch (err) {
     console.warn(
@@ -188,6 +199,7 @@ export async function fetchAPI<T>(path: string, params?: FetchAPIParams): Promis
       tags: ["strapi"],
     },
     path,
+    signal: params?.signal,
   });
 
   return (await response.json()) as T;
@@ -205,7 +217,7 @@ const PAGE_SIZE = 100;
 export const STRAPI_MAX_PAGES = 20;
 
 export interface FetchAllPagesOptions {
-  /** Unix ms. Do not start another page that cannot finish before this instant. */
+  /** Unix ms. Stop once this instant has passed; each page request is bounded by the time left. */
   deadlineMs?: number;
 }
 
@@ -227,8 +239,9 @@ export interface FetchAllPagesResult<T> {
  * always requests PAGE_SIZE with withCount.
  *
  * A later-page failure returns rows already collected instead of dropping them.
- * `deadlineMs` skips a further page when remaining time cannot cover
- * STRAPI_TIMEOUT_MS.
+ * `deadlineMs` stops the walk once that instant has passed, and bounds each
+ * page request to the time actually left rather than reserving a full
+ * STRAPI_TIMEOUT_MS (which left a 16 s sitemap only ~1 s for page 1).
  */
 export async function fetchAllPagesResult<T>(
   fetchPage: (params: FetchAPIParams) => Promise<StrapiCollectionResponse<T>>,
@@ -238,25 +251,37 @@ export async function fetchAllPagesResult<T>(
 ): Promise<FetchAllPagesResult<T>> {
   const items: T[] = [];
   let page = 1;
+  // `Omit` over an indexed interface collapses named props to the index type,
+  // so restate the declared signal contract (FetchAPIParams.signal) here.
+  const callerSignal = params.signal as AbortSignal | undefined;
 
   while (true) {
-    if (
-      page > 1 &&
-      options.deadlineMs != null &&
-      Date.now() + STRAPI_TIMEOUT_MS >= options.deadlineMs
-    ) {
+    if (options.deadlineMs != null && Date.now() >= options.deadlineMs) {
       console.warn(
         `[strapi] ${label}: stopping pagination to honor caller deadline; returning ${items.length} row(s)`
       );
       return { items, complete: false };
     }
 
+    const remainingMs =
+      options.deadlineMs != null ? Math.max(0, options.deadlineMs - Date.now()) : null;
+    // A deadline that expires mid-page aborts this request; the catch below
+    // turns it into a partial walk instead of a silent truncation. A caller
+    // signal keeps working too: compose rather than overwrite it.
+    const pageFetchParams: FetchAPIParams = {
+      ...params,
+      pagination: { page, pageSize: PAGE_SIZE, withCount: true },
+    };
+    if (remainingMs != null) {
+      const deadlineSignal = AbortSignal.timeout(remainingMs);
+      pageFetchParams.signal = callerSignal
+        ? AbortSignal.any([callerSignal, deadlineSignal])
+        : deadlineSignal;
+    }
+
     let response: StrapiCollectionResponse<T>;
     try {
-      response = await fetchPage({
-        ...params,
-        pagination: { page, pageSize: PAGE_SIZE, withCount: true },
-      });
+      response = await fetchPage(pageFetchParams);
     } catch (error) {
       if (items.length > 0) {
         console.warn(
