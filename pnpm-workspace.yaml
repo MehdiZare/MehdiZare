@@ -43,7 +43,9 @@ overrides:
   sharp: "0.35.6"
   shell-quote: "1.12.0"
   axios: "1.23.0"
-  domutils: "4.1.2"
+  # Upgrade renderkid’s parser pair together. Legacy css-select needs domutils.isTag.
+  "renderkid>css-select": "7.0.0"
+  "renderkid>htmlparser2": "12.0.0"
   react-router: "7.18.8"
   react-router-dom: "7.18.8"
   tmp: "0.2.7"
