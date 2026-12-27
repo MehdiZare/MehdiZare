@@ -20,15 +20,15 @@
     "sync:identity": "npx tsx scripts/sync-site-identity.ts"
   },
   "dependencies": {
-    "@strapi/plugin-cloud": "5.64.0",
-    "@strapi/plugin-users-permissions": "5.64.0",
-    "@strapi/provider-upload-aws-s3": "5.64.0",
-    "@strapi/strapi": "5.64.0",
+    "@strapi/plugin-cloud": "5.68.0",
+    "@strapi/plugin-users-permissions": "5.68.0",
+    "@strapi/provider-upload-aws-s3": "5.68.0",
+    "@strapi/strapi": "5.68.0",
     "better-sqlite3": "13.2.0",
     "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.30.6",
+    "react-router-dom": "7.18.8",
     "styled-components": "^6.7.0"
   },
   "devDependencies": {

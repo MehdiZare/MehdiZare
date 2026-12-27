@@ -7,7 +7,7 @@ packages:
 #
 # Dependency override policy (issue #13):
 # - Temporary (drop after the next Strapi/MCP release that ships the floor):
-#   hono, @hono/node-server, tar, vite, sharp
+#   hono, @hono/node-server, vite, sharp
 # - Floor pins kept even when current Strapi already matches, so a transitive
 #   rollback cannot reintroduce a high finding: fast-uri, follow-redirects, nanoid, ip-address
 # - Broader supply-chain floors (keep until unused in `pnpm why`):
@@ -42,7 +42,12 @@ overrides:
   rollup: "4.69.1"
   sharp: "0.35.6"
   shell-quote: "1.12.0"
-  tar: "7.5.24"
+  axios: "1.23.0"
+  # Upgrade renderkid’s parser pair together. Legacy css-select needs domutils.isTag.
+  "renderkid>css-select": "7.0.0"
+  "renderkid>htmlparser2": "12.0.0"
+  react-router: "7.18.8"
+  react-router-dom: "7.18.8"
   tmp: "0.2.7"
   "undici@>=6.23.0 <6.29.1": "6.29.1"
   vite: "6.4.6"
@@ -74,7 +79,6 @@ allowBuilds:
   unrs-resolver: true
 
 minimumReleaseAgeExclude:
-  - tar@7.5.22
   - js-yaml@4.3.2
   - '@hono/node-server@1.19.18'
   - yaml@1.10.3
